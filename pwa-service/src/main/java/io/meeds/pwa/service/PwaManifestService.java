@@ -29,11 +29,14 @@ import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import javax.imageio.ImageIO;
 
@@ -123,6 +126,16 @@ public class PwaManifestService {
   public static final String      SHORTCUTS_NAME             = "$shortcuts";
 
   public static final String      DOMAIN_URL_PARAM_NAME      = "gatein.email.domain.url";
+
+  public static final String      INVALID_ICON_SIZE_MESSAGE  = "pwaManifest.iconSizeNotValid";
+
+  /**
+   * The sides of the square icons served, smallest first: those the manifest,
+   * the service worker and the shortcuts ask for
+   */
+  private static final int[]      ICON_SIZES                 = { 72, 144, 192, 512, 1024 };
+
+  private static final Pattern    ICON_SIZE_PATTERN          = Pattern.compile("(\\d+)x(\\d+)");
 
   @Autowired
   private SettingService          settingService;
@@ -297,10 +310,19 @@ public class PwaManifestService {
     return icon;
   }
 
+  /**
+   * @param dimensions the size asked, as {@code <width>x<height>}, or blank for
+   *          the icon as it is stored
+   * @return the large icon, as a square of the served size: the smallest one
+   *         that isn't smaller than the larger side asked, else the largest; null
+   *         when a size is asked and the icon or its file doesn't exist
+   * @throws InvalidIconSizeException when the text isn't a size, or a side isn't
+   *           above 0
+   */
   @SneakyThrows
   public ManifestIcon getLargeIcon(String dimensions) {
-    ManifestIcon manifestLargeIcon = getLargeIcon();
-    return getBrandingFileThumbnail(manifestLargeIcon, dimensions);
+    int side = getServedIconSide(dimensions);
+    return getBrandingFileThumbnail(getLargeIcon(), side);
   }
 
   public ManifestIcon getSmallIcon() {
@@ -330,10 +352,19 @@ public class PwaManifestService {
     return icon;
   }
 
+  /**
+   * @param dimensions the size asked, as {@code <width>x<height>}, or blank for
+   *          the icon as it is stored
+   * @return the small icon, as a square of the served size: the smallest one
+   *         that isn't smaller than the larger side asked, else the largest; null
+   *         when a size is asked and the icon or its file doesn't exist
+   * @throws InvalidIconSizeException when the text isn't a size, or a side isn't
+   *           above 0
+   */
   @SneakyThrows
   public ManifestIcon getSmallIcon(String dimensions) {
-    ManifestIcon brandingFile = getSmallIcon();
-    return getBrandingFileThumbnail(brandingFile, dimensions);
+    int side = getServedIconSide(dimensions);
+    return getBrandingFileThumbnail(getSmallIcon(), side);
   }
 
   public String getLargeIconPath() {
@@ -504,22 +535,49 @@ public class PwaManifestService {
     return brandingFile;
   }
 
+  /**
+   * @param dimensions the size asked, or blank
+   * @return the side of the square served for it, 0 when no size is asked
+   */
+  private int getServedIconSide(String dimensions) {
+    if (StringUtils.isBlank(dimensions)) {
+      return 0;
+    }
+    Matcher matcher = ICON_SIZE_PATTERN.matcher(dimensions);
+    if (!matcher.matches()) {
+      throw new InvalidIconSizeException(INVALID_ICON_SIZE_MESSAGE);
+    }
+    BigInteger width = new BigInteger(matcher.group(1));
+    BigInteger height = new BigInteger(matcher.group(2));
+    if (width.signum() == 0 || height.signum() == 0) {
+      throw new InvalidIconSizeException(INVALID_ICON_SIZE_MESSAGE);
+    }
+    BigInteger asked = width.max(height);
+    return Arrays.stream(ICON_SIZES)
+                 .filter(side -> asked.compareTo(BigInteger.valueOf(side)) <= 0)
+                 .findFirst()
+                 .orElse(ICON_SIZES[ICON_SIZES.length - 1]);
+  }
+
   @SneakyThrows
   @SuppressWarnings("unchecked")
   private <T extends BrandingFile> T getBrandingFileThumbnail(BrandingFile brandingFile,
-                                                              String dimensions) {
-    if (StringUtils.isBlank(dimensions)
-        || !StringUtils.contains(dimensions, "x")) {
+                                                              int side) {
+    if (side == 0) {
       return (T) brandingFile;
+    } else if (brandingFile == null) {
+      return null;
     } else {
       brandingFile = brandingFile.cloneFile();
       FileItem fileItem = fileService.getFile(brandingFile.getFileId());
+      if (fileItem == null) {
+        return null;
+      }
 
-      Integer[] dimensionParts = Arrays.stream(dimensions.split("x")).map(Integer::parseInt).toArray(Integer[]::new);
       FileItem thumbnailFileItem = imageThumbnailService.getOrCreateThumbnail(this::scaleImage,
                                                                               fileItem,
-                                                                              dimensionParts[0],
-                                                                              dimensionParts[1]);
+                                                                              side,
+                                                                              side);
       brandingFile.setFileId(thumbnailFileItem.getFileInfo().getId());
       try (InputStream inputStream = thumbnailFileItem.getAsStream()) {
         brandingFile.setData(IOUtils.toByteArray(inputStream));

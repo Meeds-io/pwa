@@ -38,11 +38,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -57,8 +59,13 @@ import java.util.Random;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.repository.init.ResourceReader;
@@ -452,7 +459,7 @@ public class PwaManifestServiceTest {
     assertNotNull(smallIcon);
     assertEquals(smallIconFileItem.getAsByte().length, smallIcon.getData().length);
 
-    smallIcon = pwaManifestService.getSmallIcon("test");
+    smallIcon = pwaManifestService.getSmallIcon(" ");
     assertNotNull(smallIcon);
     assertEquals(smallIconFileItem.getAsByte().length, smallIcon.getData().length);
   }
@@ -476,7 +483,7 @@ public class PwaManifestServiceTest {
     assertNotNull(largeIcon);
     assertEquals(largeIconFileItem.getAsByte().length, largeIcon.getData().length);
 
-    largeIcon = pwaManifestService.getLargeIcon("test2");
+    largeIcon = pwaManifestService.getLargeIcon(" ");
     assertNotNull(largeIcon);
     assertEquals(largeIconFileItem.getAsByte().length, largeIcon.getData().length);
   }
@@ -491,14 +498,69 @@ public class PwaManifestServiceTest {
     when(thumbnailFileItem.getFileInfo()).thenReturn(thumbnailFileInfo);
     when(imageThumbnailService.getOrCreateThumbnail(any(),
                                                     eq(largeIconFileItem),
-                                                    eq(100),
-                                                    eq(100))).thenReturn(thumbnailFileItem);
+                                                    eq(144),
+                                                    eq(144))).thenReturn(thumbnailFileItem);
     when(thumbnailFileItem.getAsStream()).thenAnswer(invocation -> new ByteArrayInputStream(new byte[] { 1, 2, 3 }));
     when(thumbnailFileInfo.getId()).thenReturn(5l);
     ManifestIcon largeIcon = pwaManifestService.getLargeIcon("100x100");
     assertNotNull(largeIcon);
     assertEquals(3, largeIcon.getData().length);
     assertEquals(5l, largeIcon.getFileId());
+  }
+
+  // the service keeps the icons it read, so a later case leaves some stubs unused
+  @MockitoSettings(strictness = Strictness.LENIENT)
+  @ParameterizedTest
+  @CsvSource({
+      "1x1,72", "72x72,72", "73x73,144", "100x50,144", "144x144,144", "50x145,192", "192x192,192", "193x1,512",
+      "512x512,512", "513x513,1024", "1024x1024,1024", "1025x1025,1024", "2000x3,1024", "99999999999999999999x1,1024",
+  })
+  public void iconsAreServedAsSquaresOfAListedSide(String asked, int served) throws Exception {
+    mockWithStoredValues();
+    FileItem thumbnailFileItem = mock(FileItem.class);
+    FileInfo thumbnailFileInfo = mock(FileInfo.class);
+    when(thumbnailFileItem.getFileInfo()).thenReturn(thumbnailFileInfo);
+    when(thumbnailFileItem.getAsStream()).thenAnswer(invocation -> new ByteArrayInputStream(new byte[] { 1 }));
+    when(imageThumbnailService.getOrCreateThumbnail(any(), any(), anyInt(), anyInt())).thenReturn(thumbnailFileItem);
+
+    pwaManifestService.getLargeIcon(asked);
+    pwaManifestService.getSmallIcon(asked);
+
+    verify(imageThumbnailService).getOrCreateThumbnail(any(), eq(largeIconFileItem), eq(served), eq(served));
+    verify(imageThumbnailService).getOrCreateThumbnail(any(), eq(smallIconFileItem), eq(served), eq(served));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "test", "72", "x", "72x", "x72", "72x72x72", "72X72", " 72x72", "-72x72", "0x72", "72x0", "0x0",
+  })
+  public void aSizeThatCannotBeReadIsRefusedBeforeAnyFileIsRead(String asked) throws Exception {
+    // icons this node hasn't read yet: reading them would show
+    mockSettingValue(PWA_LARGE_ICON, "4242");
+    mockSettingValue(PWA_SMALL_ICON, "4343");
+
+    assertThrows(InvalidIconSizeException.class, () -> pwaManifestService.getLargeIcon(asked));
+    assertThrows(InvalidIconSizeException.class, () -> pwaManifestService.getSmallIcon(asked));
+
+    verify(fileService, never()).getFile(anyLong());
+    verify(imageThumbnailService, never()).getOrCreateThumbnail(any(), any(), anyInt(), anyInt());
+  }
+
+  // the service keeps the icons it read, so a run after others leaves some stubs unused
+  @MockitoSettings(strictness = Strictness.LENIENT)
+  @Test
+  public void aSizeAskedForAMissingIconFileGivesNoIcon() throws Exception {
+    mockWithStoredValues();
+    assertNotNull(pwaManifestService.getLargeIcon());
+    // the large icon is read, then its file is gone
+    when(fileService.getFile(Long.parseLong(LARGE_ICON_FILE_ID))).thenReturn(null);
+    // the small icon's file can't be read at all
+    mockSettingValue(PWA_SMALL_ICON, "4343");
+    when(fileService.getFile(4343L)).thenReturn(null);
+
+    assertNull(pwaManifestService.getLargeIcon("144x144"));
+    assertNull(pwaManifestService.getSmallIcon("72x72"));
+    verify(imageThumbnailService, never()).getOrCreateThumbnail(any(), any(), anyInt(), anyInt());
   }
 
   @Test
