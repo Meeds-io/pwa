@@ -18,7 +18,7 @@
  */
 package io.meeds.pwa.listener;
 
-import static org.exoplatform.commons.api.notification.service.storage.WebNotificationStorage.NOTIFICATION_WEB_SAVED_EVENT;
+import static org.exoplatform.commons.api.notification.service.storage.WebNotificationStorage.NOTIFICATION_WEB_CREATED_EVENT;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
@@ -63,7 +63,7 @@ public class WebNotificationSentListenerTest {
   public void init() {
     webNotificationSentListener.init();
     verify(listenerService, times(1)).addListener(anyString(), eq(webNotificationSentListener));
-    verify(listenerService).addListener(NOTIFICATION_WEB_SAVED_EVENT, webNotificationSentListener);
+    verify(listenerService).addListener(NOTIFICATION_WEB_CREATED_EVENT, webNotificationSentListener);
   }
 
   @Test
@@ -73,20 +73,20 @@ public class WebNotificationSentListenerTest {
   }
 
   @Test
-  public void onEventWhenWebNotifUpdated() throws Exception {
-    when(event.getEventName()).thenReturn(NOTIFICATION_WEB_SAVED_EVENT);
-    when(event.getData()).thenReturn(false);
+  public void onEventWithoutRecipient() throws Exception {
+    when(event.getEventName()).thenReturn(NOTIFICATION_WEB_CREATED_EVENT);
+    when(event.getSource()).thenReturn(NOTIFICATION_ID);
     webNotificationSentListener.onEvent(event);
     verifyNoMoreInteractions(pwaNotificationService);
   }
 
   @Test
   public void onEventWhenWebNotifCreated() throws Exception {
-    when(event.getEventName()).thenReturn(NOTIFICATION_WEB_SAVED_EVENT);
-    when(event.getData()).thenReturn(true);
+    when(event.getEventName()).thenReturn(NOTIFICATION_WEB_CREATED_EVENT);
+    when(event.getData()).thenReturn("testUser");
     when(event.getSource()).thenReturn(NOTIFICATION_ID);
     webNotificationSentListener.onEvent(event);
-    verify(pwaNotificationService).create(Long.parseLong(NOTIFICATION_ID));
+    verify(pwaNotificationService).create(Long.parseLong(NOTIFICATION_ID), "testUser");
   }
 
 }

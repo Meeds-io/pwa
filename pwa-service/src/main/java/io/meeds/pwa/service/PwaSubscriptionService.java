@@ -74,6 +74,18 @@ public class PwaSubscriptionService {
                                      .orElse(null);
   }
 
+  /**
+   * For the choice to send a push for a new notification only: the answer is kept
+   * in cache. Every other reader reads the database, with
+   * {@link #getSubscriptions(String)}.
+   *
+   * @param username subscription owner
+   * @return true when the user has a subscribed device
+   */
+  public boolean hasCachedSubscription(String username) {
+    return pwaSubscriptionStorage.hasCachedSubscription(username);
+  }
+
   public void createSubscription(UserPushSubscription subscription,
                                  String username) {
     // per-device settings are managed through saveNotificationSetting only,
