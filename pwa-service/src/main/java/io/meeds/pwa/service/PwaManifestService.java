@@ -314,8 +314,10 @@ public class PwaManifestService {
    * @param dimensions the size asked, as {@code <width>x<height>}, or blank for
    *          the icon as it is stored
    * @return the large icon, as a square of the served size: the smallest one
-   *         that isn't smaller than the larger side asked, else the largest; null
-   *         when a size is asked and the icon or its file doesn't exist
+   *         that isn't smaller than the larger side asked, else the largest; an
+   *         image ImageIO can't read (SVG, ICO, WebP) is served as it is
+   *         stored; null when a size is asked and the icon, its file or the
+   *         file's content is missing
    * @throws InvalidIconSizeException when the text isn't a size, or a side isn't
    *           above 0
    */
@@ -356,8 +358,10 @@ public class PwaManifestService {
    * @param dimensions the size asked, as {@code <width>x<height>}, or blank for
    *          the icon as it is stored
    * @return the small icon, as a square of the served size: the smallest one
-   *         that isn't smaller than the larger side asked, else the largest; null
-   *         when a size is asked and the icon or its file doesn't exist
+   *         that isn't smaller than the larger side asked, else the largest; an
+   *         image ImageIO can't read (SVG, ICO, WebP) is served as it is
+   *         stored; null when a size is asked and the icon, its file or the
+   *         file's content is missing
    * @throws InvalidIconSizeException when the text isn't a size, or a side isn't
    *           above 0
    */
@@ -570,7 +574,7 @@ public class PwaManifestService {
     } else {
       brandingFile = brandingFile.cloneFile();
       FileItem fileItem = fileService.getFile(brandingFile.getFileId());
-      if (fileItem == null) {
+      if (fileItem == null || fileItem.getAsByte() == null) {
         return null;
       }
 

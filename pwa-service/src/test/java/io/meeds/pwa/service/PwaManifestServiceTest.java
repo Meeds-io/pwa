@@ -560,6 +560,10 @@ public class PwaManifestServiceTest {
 
     assertNull(pwaManifestService.getLargeIcon("144x144"));
     assertNull(pwaManifestService.getSmallIcon("72x72"));
+    // the large icon's file is recorded, its content is gone
+    when(fileService.getFile(Long.parseLong(LARGE_ICON_FILE_ID))).thenReturn(largeIconFileItem);
+    when(largeIconFileItem.getAsByte()).thenReturn(null);
+    assertNull(pwaManifestService.getLargeIcon("144x144"));
     verify(imageThumbnailService, never()).getOrCreateThumbnail(any(), any(), anyInt(), anyInt());
   }
 
