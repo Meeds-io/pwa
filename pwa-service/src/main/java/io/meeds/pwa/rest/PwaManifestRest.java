@@ -24,6 +24,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.function.Function;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.InputStreamResource;
@@ -49,6 +50,7 @@ import io.meeds.portal.theme.util.BrandingImageValidator;
 
 import io.meeds.pwa.model.ManifestIcon;
 import io.meeds.pwa.model.PwaManifestUpdate;
+import io.meeds.pwa.service.InvalidIconSizeException;
 import io.meeds.pwa.service.PwaManifestService;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -104,6 +106,7 @@ public class PwaManifestRest {
   @ApiResponses(value = {
                           @ApiResponse(responseCode = "200", description = "Icon file retrieved"),
                           @ApiResponse(responseCode = "304", description = "Icon file not modified"),
+                          @ApiResponse(responseCode = "400", description = "Invalid size"),
   })
   public ResponseEntity<InputStreamResource> getManifestLargeIcon(WebRequest request,
                                                                   @Parameter(description = "Dimensions of size", required = true)
@@ -111,7 +114,7 @@ public class PwaManifestRest {
                                                                   @Parameter(description = "VersionId of the icon", required = true)
                                                                   @PathVariable("version") String version) {
     String realSize= size+"x"+size;
-    return iconResponse(request, pwaManifestService.getLargeIcon(realSize), version, pwaManifestService.getLargeIcon());
+    return iconResponse(request, getSizedIcon(pwaManifestService::getLargeIcon, realSize), version, pwaManifestService.getLargeIcon());
   }
 
   @GetMapping("/smallIcon/{version}/{size}.png")
@@ -119,6 +122,7 @@ public class PwaManifestRest {
   @ApiResponses(value = {
                           @ApiResponse(responseCode = "200", description = "Icon file retrieved"),
                           @ApiResponse(responseCode = "304", description = "Icon file not modified"),
+                          @ApiResponse(responseCode = "400", description = "Invalid size"),
   })
   public ResponseEntity<InputStreamResource> getManifestSmallIcon(WebRequest request,
                                                                   @Parameter(description = "Dimensions of size", required = true)
@@ -127,7 +131,7 @@ public class PwaManifestRest {
                                                                   @Parameter(description = "VersionId of the icon", required = true)
                                                                   @PathVariable("version") String version) {
     String realSize= size+"x"+size;
-    return iconResponse(request, pwaManifestService.getSmallIcon(realSize), version, pwaManifestService.getSmallIcon());
+    return iconResponse(request, getSizedIcon(pwaManifestService::getSmallIcon, realSize), version, pwaManifestService.getSmallIcon());
   }
 
   @GetMapping("/largeIcon")
@@ -135,11 +139,12 @@ public class PwaManifestRest {
   @ApiResponses(value = {
       @ApiResponse(responseCode = "200", description = "Icon file retrieved"),
       @ApiResponse(responseCode = "304", description = "Icon file not modified"),
+      @ApiResponse(responseCode = "400", description = "Invalid size"),
   })
   public ResponseEntity<InputStreamResource> getManifestLargeIcon(WebRequest request,
                                                                   @Parameter(description = "Dimensions of size")
                                                                   @RequestParam(name = "sizes", required = false) String sizes) {
-    return iconResponse(request, pwaManifestService.getLargeIcon(sizes), null, null);
+    return iconResponse(request, getSizedIcon(pwaManifestService::getLargeIcon, sizes), null, null);
   }
 
   @GetMapping("/monochromeIcon")
@@ -157,11 +162,26 @@ public class PwaManifestRest {
   @ApiResponses(value = {
       @ApiResponse(responseCode = "200", description = "Icon file retrieved"),
       @ApiResponse(responseCode = "304", description = "Icon file not modified"),
+      @ApiResponse(responseCode = "400", description = "Invalid size"),
   })
   public ResponseEntity<InputStreamResource> getManifestSmallIcon(WebRequest request,
                                                                   @Parameter(description = "Dimensions of size")
                                                                   @RequestParam(name = "sizes", required = false) String sizes) {
-    return iconResponse(request, pwaManifestService.getSmallIcon(sizes), null, null);
+    return iconResponse(request, getSizedIcon(pwaManifestService::getSmallIcon, sizes), null, null);
+  }
+
+  /**
+   * @param icons the icons of the service, by size
+   * @param dimensions the size asked
+   * @return the icon served for that size
+   * @throws ResponseStatusException 400 when the text isn't a size
+   */
+  private ManifestIcon getSizedIcon(Function<String, ManifestIcon> icons, String dimensions) {
+    try {
+      return icons.apply(dimensions);
+    } catch (InvalidIconSizeException e) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
+    }
   }
 
   /**
