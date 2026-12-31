@@ -18,6 +18,7 @@
  */
 package io.meeds.pwa.rest;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -43,11 +44,13 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import io.meeds.pwa.model.ManifestIcon;
+import io.meeds.pwa.service.InvalidIconSizeException;
 import io.meeds.pwa.service.PwaManifestService;
 import io.meeds.spring.web.security.PortalAuthenticationManager;
 import io.meeds.spring.web.security.WebSecurityConfiguration;
 
 import jakarta.servlet.Filter;
+import jakarta.servlet.ServletException;
 
 @SpringBootTest(classes = { PwaManifestRest.class, PortalAuthenticationManager.class, })
 @ContextConfiguration(classes = { WebSecurityConfiguration.class })
@@ -149,6 +152,36 @@ public class PwaManifestRestTest {
     ResultActions response = mockMvc.perform(get("/manifest/monochromeIcon"));
 
     response.andExpect(status().isNotFound());
+  }
+
+  @Test
+  void aSizeTheServiceRefusesIsABadRequest() throws Exception {
+    InvalidIconSizeException refused = new InvalidIconSizeException(PwaManifestService.INVALID_ICON_SIZE_MESSAGE);
+    when(pwaManifestService.getLargeIcon("abc")).thenThrow(refused);
+    when(pwaManifestService.getSmallIcon("abc")).thenThrow(refused);
+    when(pwaManifestService.getLargeIcon("0x0")).thenThrow(refused);
+    when(pwaManifestService.getSmallIcon("0x0")).thenThrow(refused);
+
+    mockMvc.perform(get("/manifest/largeIcon?sizes=abc")).andExpect(status().isBadRequest());
+    mockMvc.perform(get("/manifest/smallIcon?sizes=abc")).andExpect(status().isBadRequest());
+    mockMvc.perform(get("/manifest/largeIcon/42/0.png")).andExpect(status().isBadRequest());
+    mockMvc.perform(get("/manifest/smallIcon/42/0.png")).andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void aSizeAskedForAMissingIconIsNotFound() throws Exception {
+    // the service answers no icon
+    mockMvc.perform(get("/manifest/largeIcon?sizes=72x72")).andExpect(status().isNotFound());
+    mockMvc.perform(get("/manifest/smallIcon?sizes=72x72")).andExpect(status().isNotFound());
+    mockMvc.perform(get("/manifest/largeIcon/42/72.png")).andExpect(status().isNotFound());
+    mockMvc.perform(get("/manifest/smallIcon/42/72.png")).andExpect(status().isNotFound());
+  }
+
+  @Test
+  void aFailureThatIsNoSizeRefusalIsNotABadRequest() {
+    when(pwaManifestService.getLargeIcon("72x72")).thenThrow(new IllegalArgumentException("file argument is mandatory"));
+
+    assertThrows(ServletException.class, () -> mockMvc.perform(get("/manifest/largeIcon?sizes=72x72")));
   }
 
   private void mockIcons(byte[] data, long sourceFileId) {
