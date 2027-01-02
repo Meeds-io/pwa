@@ -452,6 +452,23 @@ public class PwaNotificationService {
   }
 
   /**
+   * Send a Push Notification of a new web notification to the device(s) of its
+   * recipient. Whether they have a subscribed device is asked first, from the
+   * cache: for a recipient without any, nothing else is read.
+   *
+   * @param webNotificationId the new web notification
+   * @param username its recipient
+   * @return the scheduled send, null when push notifications are disabled
+   */
+  public ScheduledFuture<?> create(long webNotificationId, String username) { // NOSONAR
+    if (pwaManifestService.isPwaEnabled()) {
+      return executorService.schedule(() -> this.sendCreateNotification(webNotificationId, username), 1, TimeUnit.SECONDS);
+    } else {
+      return null;
+    }
+  }
+
+  /**
    * Send a Push Notification to display to user device(s)
    *
    * @param params
@@ -777,6 +794,14 @@ public class PwaNotificationService {
       }
     }
     return json;
+  }
+
+  @ContainerTransactional
+  public int sendCreateNotification(Long webNotificationId, String username) {
+    if (!pwaSubscriptionService.hasCachedSubscription(username)) {
+      return 0;
+    }
+    return sendCreateNotification(webNotificationId);
   }
 
   @ContainerTransactional

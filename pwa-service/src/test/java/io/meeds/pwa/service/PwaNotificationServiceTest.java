@@ -47,6 +47,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
@@ -443,6 +444,43 @@ public class PwaNotificationServiceTest {
     assertNotNull(future);
     assertEquals(1, (int) future.get());
     verify(pwaSubscriptionService).deleteSubscription(SUBSCRIPTION_ID, TEST_USER, false);
+  }
+
+  @Test
+  public void createForARecipientWithoutADeviceReadsNothingElse() throws Exception { // NOSONAR
+    assertNull(pwaNotificationService.create(NOTIFICATION_ID, TEST_USER));
+    verifyNoInteractions(pwaSubscriptionService);
+
+    when(pwaManifestService.isPwaEnabled()).thenReturn(true);
+    when(pwaSubscriptionService.hasCachedSubscription(TEST_USER)).thenReturn(false);
+
+    ScheduledFuture<?> future = pwaNotificationService.create(NOTIFICATION_ID, TEST_USER);
+
+    assertNotNull(future);
+    assertEquals(0, (int) future.get());
+    verify(pwaSubscriptionService).hasCachedSubscription(TEST_USER);
+    verifyNoMoreInteractions(pwaSubscriptionService);
+    verifyNoInteractions(webNotificationService, pushService, listenerService);
+  }
+
+  @Test
+  public void createForARecipientWithADevicePushesTheNotification() throws Exception { // NOSONAR
+    when(pwaManifestService.isPwaEnabled()).thenReturn(true);
+    when(pwaSubscriptionService.hasCachedSubscription(TEST_USER)).thenReturn(true);
+    mockWebNotification();
+    mockSubscription(false);
+    when(pushService.send(any())).thenReturn(httpResponse);
+    when(httpResponse.getStatusLine()).thenReturn(statusLine);
+    when(statusLine.getStatusCode()).thenReturn(200);
+
+    ScheduledFuture<?> future = pwaNotificationService.create(NOTIFICATION_ID, TEST_USER);
+
+    assertNotNull(future);
+    assertEquals(1, (int) future.get());
+    verify(pushService).send(argThat(n -> new String(n.getPayload(),
+                                                     StandardCharsets.UTF_8).startsWith("%s:%s:%s".formatted(WEB_NOTIFICATION,
+                                                                                                             NOTIFICATION_ID,
+                                                                                                             PWA_NOTIFICATION_OPEN_UI_ACTION))));
   }
 
   @Test

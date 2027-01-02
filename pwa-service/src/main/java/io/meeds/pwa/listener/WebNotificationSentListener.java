@@ -18,7 +18,7 @@
  */
 package io.meeds.pwa.listener;
 
-import static org.exoplatform.commons.api.notification.service.storage.WebNotificationStorage.NOTIFICATION_WEB_SAVED_EVENT;
+import static org.exoplatform.commons.api.notification.service.storage.WebNotificationStorage.NOTIFICATION_WEB_CREATED_EVENT;
 
 import java.util.stream.Stream;
 
@@ -40,7 +40,7 @@ public class WebNotificationSentListener implements ListenerBase<Object, Object>
 
   private static final Log       LOG         = ExoLogger.getLogger(WebNotificationSentListener.class);
 
-  private static final String[]  EVENT_NAMES = new String[] { NOTIFICATION_WEB_SAVED_EVENT };
+  private static final String[]  EVENT_NAMES = new String[] { NOTIFICATION_WEB_CREATED_EVENT };
 
   @Autowired
   private PwaNotificationService pwaNotificationService;
@@ -60,12 +60,10 @@ public class WebNotificationSentListener implements ListenerBase<Object, Object>
       return;
     }
     try {
-      Boolean isNew = (Boolean) event.getData();
       String notificationId = (String) event.getSource();
-      if (isNew != null
-          && isNew.booleanValue()
-          && notificationId != null) {
-        pwaNotificationService.create(Long.parseLong(notificationId));
+      String username = (String) event.getData();
+      if (notificationId != null && username != null) {
+        pwaNotificationService.create(Long.parseLong(notificationId), username);
       }
     } catch (Exception e) {
       LOG.warn("Error while handling notification event '{}' with id '{}'", event.getEventName(), event.getSource(), e);

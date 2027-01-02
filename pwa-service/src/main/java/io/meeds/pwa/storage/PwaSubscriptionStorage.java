@@ -24,6 +24,8 @@ import java.util.Map;
 import java.util.Objects;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Component;
 
 import org.exoplatform.commons.api.settings.SettingService;
@@ -36,6 +38,9 @@ import io.meeds.social.util.JsonUtils;
 
 @Component
 public class PwaSubscriptionStorage {
+
+  /** Whether each user has a subscribed device */
+  public static final String CACHE_NAME             = "pwa.userSubscriptions";
 
   private static final Scope PWA_SUBSCRIPTION_SCOPE = Scope.APPLICATION.id("PWA_PUSH_SUBSCRIPTIONS");
 
@@ -62,8 +67,22 @@ public class PwaSubscriptionStorage {
   }
 
   /**
+   * Whether a user has a subscribed device, kept in cache, for the choice to send
+   * a push for a new notification only: each new web notification asks it. Every
+   * other reader reads the database, with {@link #get(String)}.
+   *
+   * @param username the owner of the subscriptions
+   * @return true when the user has a subscribed device
+   */
+  @Cacheable(cacheNames = CACHE_NAME, key = "#p0", sync = true)
+  public boolean hasCachedSubscription(String username) {
+    return !get(username).isEmpty();
+  }
+
+  /**
    * Upsert: the subscription document is written whole, keyed on its id.
    */
+  @CacheEvict(cacheNames = CACHE_NAME, key = "#p1")
   public void save(UserPushSubscription subscription, String username) {
     settingService.set(Context.USER.id(username),
                        PWA_SUBSCRIPTION_SCOPE,
@@ -71,6 +90,7 @@ public class PwaSubscriptionStorage {
                        SettingValue.create(JsonUtils.toJsonString(subscription)));
   }
 
+  @CacheEvict(cacheNames = CACHE_NAME, key = "#p1")
   public UserPushSubscription delete(String id, String username) {
     UserPushSubscription subscription = get(id, username);
     if (subscription != null) {
